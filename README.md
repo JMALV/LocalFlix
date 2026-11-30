@@ -5,7 +5,8 @@ Servidor multimedia para tu casa: ves tus series y películas (`.mkv`, `.mp4`…
 **ffmpeg**. No usa base de datos ni dependencias de npm.
 
 - **Rápido:** si el dispositivo soporta el video original, lo manda tal cual. Si no, lo convierte con la placa de video.
-- **iPhone y Safari** usan HLS. **Android y PC** usan MP4 progresivo.
+- **iPhone, iPad y Safari** usan HLS, incluso iPads viejos con iOS 12 (iPad mini 2, iPad Air). **Android y PC** usan MP4
+  progresivo.
 - **Subtítulos** de texto y PGS (imagen), con elección de pista de audio.
 - **TV:** Kodi o VLC leen los archivos directo, sin conversión.
 

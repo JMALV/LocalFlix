@@ -1,7 +1,16 @@
 // LocalFlix — interfaz web (sin dependencias)
+//
+// Compatible con Safari 12 (iPad mini 2 / iPad Air con iOS 12): no usar `?.`, `??`, `??=`, campos de clase
+// privados ni lookbehind en expresiones regulares. Ese Safari no carga el archivo entero si aparece alguno.
+// Para revisarlo: npm run check
 
 const $ = (s, el = document) => el.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const focusEl = (el) => el && el.focus();
+const firstEpId = (s) => {
+  const season = s.seasonList.find((x) => x.n > 0);
+  return season && season.episodes[0] ? season.episodes[0].id : '';
+};
 const api = async (p, opt) => {
   const r = await fetch(`/api/${p}`, opt);
   if (r.status === 401 && !p.startsWith('login')) {
@@ -59,6 +68,18 @@ const fmtDur = (s) => {
 };
 const epCode = (e) => `T${e.season}:E${e.episode}${e.episodeEnd ? `-${e.episodeEnd}` : ''}`;
 const isTouch = () => matchMedia('(pointer: coarse)').matches;
+
+// Safari 12 (iPad con iOS 12) no entiende "gap" en flex: el CSS usa márgenes cuando falta.
+(function detectFlexGap() {
+  const d = document.createElement('div');
+  d.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+  d.appendChild(document.createElement('div'));
+  d.appendChild(document.createElement('div'));
+  document.body.appendChild(d);
+  const ok = d.scrollHeight === 1;
+  d.remove();
+  if (!ok) document.documentElement.classList.add('nogap');
+})();
 // Safari (iPhone/iPad/Mac) no reproduce MP4 progresivo generado al vuelo: usa HLS.
 const UA = navigator.userAgent;
 const USE_HLS =
@@ -101,7 +122,7 @@ function wideCard(e) {
     <img loading="lazy" src="/api/img/still/${e.id}" alt="" onerror="this.style.visibility='hidden'">
     ${e.isNext ? '<span class="badge-next">Siguiente</span>' : ''}
     <div class="cap">${esc(label)}<small>${esc(sub)}</small></div>
-    ${bar(e.progress?.pct || 0)}
+    ${bar((e.progress && e.progress.pct) || 0)}
   </a>`;
 }
 
@@ -130,7 +151,7 @@ function heroBlock(x, { playHref, playLabel, extra = '', title } = {}) {
   return `<section class="hero">
     <img class="bg" src="/api/img/backdrop/${x.id}" alt="" onerror="this.remove()">
     <div class="info">
-      ${title ?? `<h1>${esc(x.name)}</h1>`}
+      ${title != null ? title : `<h1>${esc(x.name)}</h1>`}
       <div class="meta">${meta.join(' · ')}</div>
       ${x.overview ? `<p>${esc(x.overview)}</p>` : ''}
       <div class="actions">
@@ -184,7 +205,7 @@ function epRow(e) {
     <div class="body">
       <div class="t">${e.type === 'episode' ? `${e.episode}. ` : ''}${esc(e.title || `Episodio ${e.episode}`)}<span>${e.duration ? fmtDur(e.duration) : ''}</span></div>
       ${e.overview ? `<p>${esc(e.overview)}</p>` : ''}
-      ${p?.watched ? '<div class="seen">✓ Visto</div>' : ''}
+      ${p && p.watched ? '<div class="seen">✓ Visto</div>' : ''}
     </div></a>`;
 }
 
@@ -196,10 +217,10 @@ async function renderShow(id) {
   const inProgress = r.progress && !r.progress.watched && r.progress.t > 30;
   const label = r.started ? `${inProgress ? 'Continuar' : 'Reproducir'} ${epCode(r)}` : 'Reproducir';
   const extra =
-    (r.started ? `<a class="btn" href="#/play/${s.seasonList.find((x) => x.n > 0)?.episodes[0]?.id || r.id}?t=0">${ICON.restart}Desde el inicio</a>` : '') +
+    (r.started ? `<a class="btn" href="#/play/${firstEpId(s) || r.id}?t=0">${ICON.restart}Desde el inicio</a>` : '') +
     `<a class="btn" href="${withKey(`/api/m3u/show/${s.id}.m3u`)}" title="Lista para VLC / Kodi">${ICON.list}Lista M3U</a>`;
   const seasonSel = LS.get(`season.${id}`, null);
-  const cur = s.seasonList.find((x) => x.n === seasonSel) ? seasonSel : r.season ?? s.seasonList[0]?.n;
+  const cur = s.seasonList.find((x) => x.n === seasonSel) ? seasonSel : r.season != null ? r.season : s.seasonList[0] && s.seasonList[0].n;
   showState = { s, season: cur };
   app.innerHTML = `<div class="detail">${heroBlock(s, { playHref: `#/play/${r.id}`, playLabel: label, extra })}
     <div class="seasons">${s.seasonList.map((x) => `<button data-season="${x.n}" class="${x.n === cur ? 'on' : ''}">${x.n === 0 ? 'Especiales' : `Temporada ${x.n}`}</button>`).join('')}</div>
@@ -427,7 +448,7 @@ async function renderFolders() {
   };
   $('#addDir').onclick = () => {
     $('#fsb').hidden = false;
-    browse(F.browse?.path || '');
+    browse((F.browse && F.browse.path) || '');
     $('#fsb').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
   $('#fsCancel').onclick = () => ($('#fsb').hidden = true);
@@ -441,7 +462,7 @@ async function renderFolders() {
     browse($('#fsPath').value.trim());
   };
   $('#fsPick').onclick = () => {
-    const p = F.browse?.path;
+    const p = F.browse && F.browse.path;
     if (!p) return;
     if (!F.dirs.includes(p)) F.dirs.push(p);
     F.bad.delete(p);
@@ -508,7 +529,7 @@ const P = {
 };
 
 const cur = () => (P.unloaded ? P.offset : P.offset + (video.currentTime || 0));
-const dur = () => P.info?.duration || 0;
+const dur = () => (P.info && P.info.duration) || 0;
 const clampT = (t) => Math.max(0, Math.min(t, Math.max(0, dur() - 2)));
 
 const LANGS = {
@@ -548,7 +569,7 @@ function canCopy(v) {
   const test = (c) => {
     const t = `video/mp4; codecs="${c}"`;
     try {
-      if (window.MediaSource?.isTypeSupported?.(t)) return true;
+      if (window.MediaSource && MediaSource.isTypeSupported && MediaSource.isTypeSupported(t)) return true;
     } catch {}
     return video.canPlayType(t) === 'probably';
   };
@@ -569,8 +590,8 @@ function chooseTracks() {
   const pref = LS.get(`tracks.${key}`, null);
   const { audio, subs } = P.info;
   let a = -1;
-  if (pref && audio[pref.a]?.lang === pref.al) a = pref.a;
-  if (a < 0 && pref?.al) a = audio.findIndex((x) => x.lang === pref.al);
+  if (pref && audio[pref.a] && audio[pref.a].lang === pref.al) a = pref.a;
+  if (a < 0 && pref && pref.al) a = audio.findIndex((x) => x.lang === pref.al);
   if (a < 0 && CFG.preferredAudioLang) a = audio.findIndex((x) => normLang(x.lang) === normLang(CFG.preferredAudioLang));
   if (a < 0) a = audio.findIndex((x) => x.def);
   P.audio = Math.max(0, a);
@@ -584,7 +605,7 @@ function chooseTracks() {
   }
   if (s === null) {
     const want = normLang(CFG.preferredSubLang || '');
-    const al = normLang(audio[P.audio]?.lang || '');
+    const al = normLang((audio[P.audio] && audio[P.audio].lang) || '');
     s = want && al !== want ? subs.findIndex((x) => usable(x) && normLang(x.lang) === want && !x.forced) : -1;
   }
   P.sub = s;
@@ -592,7 +613,7 @@ function chooseTracks() {
 
 function saveTracks() {
   const { audio, subs } = P.info;
-  LS.set(`tracks.${P.item.showId || P.item.id}`, { a: P.audio, al: audio[P.audio]?.lang || '', s: P.sub, sl: P.sub >= 0 ? subs[P.sub].lang : '' });
+  LS.set(`tracks.${P.item.showId || P.item.id}`, { a: P.audio, al: (audio[P.audio] && audio[P.audio].lang) || '', s: P.sub, sl: P.sub >= 0 ? subs[P.sub].lang : '' });
 }
 
 function spinner(on) {
@@ -634,7 +655,7 @@ function startStream(t, { autoplay = true } = {}) {
   const q = new URLSearchParams({ t: t.toFixed(2), a: P.audio, m: P.mode, q: P.quality, sid: P.sid });
   if (P.sub >= 0) q.set('s', P.sub);
   // Al transmitir, la TV no ve los subtítulos que dibuja la página: van incrustados en el video.
-  P.burned = (casting() || P.castWanted) && !!P.info.subs[P.sub]?.text;
+  P.burned = (casting() || P.castWanted) && !!(P.info.subs[P.sub] && P.info.subs[P.sub].text);
   if (P.burned) q.set('burn', '1');
   // La URL lleva la clave: en iPhone el reproductor nativo pide la lista HLS por su cuenta, y al transmitir
   // la TV abre este mismo enlace sin la sesión del navegador.
@@ -642,7 +663,7 @@ function startStream(t, { autoplay = true } = {}) {
   spinner(true);
   showError(null);
   if (autoplay) video.play().catch(() => spinner(false));
-  $('#plMode').textContent = P.mode === 'copy' ? 'Original' : `Convertido ${P.quality}p${P.sub >= 0 && P.info.subs[P.sub]?.image ? ' + subs' : ''}`;
+  $('#plMode').textContent = P.mode === 'copy' ? 'Original' : `Convertido ${P.quality}p${P.sub >= 0 && P.info.subs[P.sub] && P.info.subs[P.sub].image ? ' + subs' : ''}`;
   updateUI();
 }
 
@@ -656,7 +677,7 @@ function unloadStream() {
 
 function updateUI() {
   const d = dur();
-  const c = P.dragT ?? P.pendingSeek ?? cur();
+  const c = P.dragT != null ? P.dragT : P.pendingSeek != null ? P.pendingSeek : cur();
   const pct = d ? Math.min(100, (c / d) * 100) : 0;
   $('#seekFill').style.width = `${pct}%`;
   $('#seekKnob').style.left = `${pct}%`;
@@ -693,7 +714,7 @@ function seekTo(t) {
 
 function seekBy(delta) {
   if (!P.item) return;
-  P.pendingSeek = clampT((P.pendingSeek ?? cur()) + delta);
+  P.pendingSeek = clampT((P.pendingSeek != null ? P.pendingSeek : cur()) + delta);
   updateUI();
   showControls();
   clearTimeout(P.seekTimer);
@@ -702,7 +723,7 @@ function seekBy(delta) {
 
 function saveProgress(force = false, tOverride) {
   if (!P.item || !P.info) return;
-  const t = tOverride ?? P.pendingSeek ?? cur();
+  const t = tOverride != null ? tOverride : P.pendingSeek != null ? P.pendingSeek : cur();
   if (!force && Math.abs(t - P.lastSavedT) < 5) return;
   if (t < 10 && !P.item.progress) return;
   P.lastSave = Date.now();
@@ -740,13 +761,13 @@ async function loadCues() {
   subtext.textContent = '';
   const s = P.sub;
   const id = P.item.id;
-  if (s < 0 || !P.info.subs[s]?.text) return;
+  if (s < 0 || !P.info.subs[s] || !P.info.subs[s].text) return;
   toast('Cargando subtítulos…');
   try {
     const r = await fetch(`/api/subs/${id}/${s}.vtt`);
     if (!r.ok) throw new Error();
     const cues = parseVTT(await r.text());
-    if (P.item?.id === id && P.sub === s) P.cues = cues;
+    if (P.item && P.item.id === id && P.sub === s) P.cues = cues;
   } catch {
     toast('No se pudieron cargar los subtítulos');
   }
@@ -790,7 +811,7 @@ function renderPanel() {
     <h4>Audio</h4>${audio.map((a, i) => opt('a', i, i === P.audio, al[i].label, al[i].extra)).join('') || '<div class="note">Sin audio</div>'}
     <h4>Subtítulos</h4>${opt('s', -1, P.sub < 0, 'Desactivados')}
     ${subs.map((s, i) => ((s.text || s.image) ? opt('s', i, i === P.sub, sl[i].label, sl[i].extra) : '')).join('')}
-    ${curSub?.image ? '<div class="note">Los subtítulos de imagen (PGS) se incrustan en el video usando la GPU.</div>' : ''}
+    ${curSub && curSub.image ? '<div class="note">Los subtítulos de imagen (PGS) se incrustan en el video usando la GPU.</div>' : ''}
     <h4>Calidad</h4>
     ${[['1080', '1080p · 8 Mbps'], ['720', '720p · 4 Mbps'], ['480', '480p · 2 Mbps']].map(([q, l]) => opt('q', q, P.quality === q, l)).join('')}
     ${P.mode === 'copy' ? '<div class="note">Ahora se reproduce el archivo original sin convertir; la calidad se aplica solo al convertir.</div>' : ''}
@@ -805,7 +826,7 @@ function openPanel() {
   renderPanel();
   panel.hidden = false;
   showControls();
-  panel.querySelector('.opt.on, .opt')?.focus();
+  focusEl(panel.querySelector('.opt.on, .opt'));
 }
 function closePanel() {
   panel.hidden = true;
@@ -821,7 +842,7 @@ panel.addEventListener('click', (e) => {
     return;
   }
   if (b.dataset.copy) {
-    navigator.clipboard?.writeText(b.dataset.copy).then(
+    (navigator.clipboard ? navigator.clipboard.writeText(b.dataset.copy) : Promise.reject(new Error('sin portapapeles'))).then(
       () => toast('Enlace copiado'),
       () => prompt('Copia este enlace:', b.dataset.copy),
     );
@@ -851,7 +872,7 @@ panel.addEventListener('click', (e) => {
 
 // ---- siguiente episodio ----
 function showNextUp() {
-  const n = P.item?.next;
+  const n = P.item && P.item.next;
   if (!n) return goBack();
   $('#nuTitle').textContent = `${epCode(n)} · ${n.title || ''}`;
   $('#nextUp').hidden = false;
@@ -871,7 +892,7 @@ function hideNextUp() {
 }
 function playNext() {
   hideNextUp();
-  if (P.item?.next) location.replace(`#/play/${P.item.next.id}`);
+  if (P.item && P.item.next) location.replace(`#/play/${P.item.next.id}`);
 }
 $('#nuPlay').onclick = playNext;
 $('#nuCancel').onclick = () => {
@@ -882,38 +903,43 @@ $('#nuCancel').onclick = () => {
 // ---- abrir / cerrar ----
 function goBack() {
   if (P.fromApp) history.back();
-  else location.replace(P.item?.showId ? `#/show/${P.item.showId}` : '#/');
+  else location.replace(P.item && P.item.showId ? `#/show/${P.item.showId}` : '#/');
 }
 
 // Pantalla completa en celular = horizontal fijo.
 //  Android: Fullscreen API + screen.orientation.lock.
+//  iPad con iOS 12: solo la versión "webkit" de la Fullscreen API, sin bloqueo de orientación (el iPad se gira a mano).
 //  iPhone: Safari no permite ninguna de las dos, así que giramos el reproductor 90° con CSS (clase .land).
-const canRealFs = () => !!player.requestFullscreen;
+const canRealFs = () => !!(player.requestFullscreen || player.webkitRequestFullscreen);
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 const isRotated = () => player.classList.contains('land') && matchMedia('(orientation: portrait)').matches;
+const lockLandscape = () => isTouch() && screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape');
 
 function enterFs() {
   if (!canRealFs()) {
     if (isTouch()) player.classList.add('land');
     return;
   }
+  if (!player.requestFullscreen) return player.webkitRequestFullscreen();
   player
     .requestFullscreen({ navigationUI: 'hide' })
-    .then(() => isTouch() && screen.orientation?.lock?.('landscape'))
+    .then(lockLandscape)
     .catch(() => {});
 }
 function exitFs() {
   player.classList.remove('land');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
 }
 function tryFullscreen() {
-  if (isTouch() && !document.fullscreenElement && !player.classList.contains('land')) enterFs();
+  if (isTouch() && !fsEl() && !player.classList.contains('land')) enterFs();
 }
 function toggleFs() {
-  if (document.fullscreenElement || player.classList.contains('land')) exitFs();
+  if (fsEl() || player.classList.contains('land')) exitFs();
   else enterFs();
 }
 document.addEventListener('fullscreenchange', () => {
-  if (!document.fullscreenElement) screen.orientation?.unlock?.();
+  if (!fsEl() && screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
 });
 
 async function openPlayer(id, params, prevHash) {
@@ -922,7 +948,7 @@ async function openPlayer(id, params, prevHash) {
     saveProgress(true);
     hideNextUp();
   }
-  if (!player.hidden && P.item?.id === id) return;
+  if (!player.hidden && P.item && P.item.id === id) return;
   P.fromApp = P.fromApp || !!prevHash;
   document.body.classList.add('playing');
   player.hidden = false;
@@ -1028,10 +1054,10 @@ video.addEventListener('error', async () => {
   // Reabrirlo acá le cortaría el video a la TV.
   if (remoteOn()) return console.warn('[player] error local ignorado: se está transmitiendo');
   const at = cur();
-  console.warn('[player] error', video.error?.code, video.error?.message, P.mode);
+  console.warn('[player] error', video.error && video.error.code, video.error && video.error.message, P.mode);
   const busy = await api(`busy?sid=${encodeURIComponent(P.sid || '')}`).catch(() => null);
   if (remoteOn()) return;
-  if (busy?.busy) {
+  if (busy && busy.busy) {
     spinner(false);
     return showError(`Ya hay ${busy.max} reproducciones en curso en otros dispositivos. Cierra alguna e intenta de nuevo.`);
   }
@@ -1058,7 +1084,7 @@ video.addEventListener('ended', () => {
 // ---- transmitir a la TV (Chromecast / Google TV) ----
 // Usa la API Remote Playback del navegador: Chrome le pasa a la TV el enlace del video (con la clave)
 // y la TV lo pide directo al servidor. El celular o la PC quedan como control remoto.
-const casting = () => video.remote?.state === 'connected';
+const casting = () => !!video.remote && video.remote.state === 'connected';
 const remoteOn = () => !!video.remote && video.remote.state !== 'disconnected'; // conectando o transmitiendo
 const castBtn = $('#plCast');
 
@@ -1082,7 +1108,7 @@ function castPrompt() {
 }
 
 function castState() {
-  const st = video.remote?.state || 'disconnected';
+  const st = (video.remote && video.remote.state) || 'disconnected';
   castBtn.classList.toggle('on', st === 'connected');
   castBtn.setAttribute('aria-label', st === 'connected' ? 'Dejar de transmitir' : 'Transmitir a la TV');
   $('#castNote').hidden = st === 'disconnected';
@@ -1126,7 +1152,7 @@ setInterval(() => {
     P.lastCT = ct;
   }
   if (P.mode === 'copy' && !P.copyFailed && ct > 2.5) {
-    const q = video.getVideoPlaybackQuality?.();
+    const q = video.getVideoPlaybackQuality && video.getVideoPlaybackQuality();
     if (video.videoWidth === 0 || (q && q.totalVideoFrames === 0)) {
       console.warn('[player] el códec no decodifica imagen, usando conversión');
       P.copyFailed = true;
@@ -1136,7 +1162,7 @@ setInterval(() => {
   }
   if (Date.now() - P.lastSave > 10000) saveProgress();
   try {
-    if (dur()) navigator.mediaSession?.setPositionState?.({ duration: dur(), position: Math.min(cur(), dur()), playbackRate: 1 });
+    if (dur() && navigator.mediaSession && navigator.mediaSession.setPositionState) navigator.mediaSession.setPositionState({ duration: dur(), position: Math.min(cur(), dur()), playbackRate: 1 });
   } catch {}
 }, 1000);
 
@@ -1218,7 +1244,7 @@ document.addEventListener('keydown', (e) => {
   if (player.hidden) return;
   const k = e.key;
   const ae = document.activeElement;
-  const inControls = ae && ae !== document.body && ae.closest?.('.pl-row, .pl-panel, .next-up, .pl-top, .pl-error');
+  const inControls = ae && ae !== document.body && ae.closest && ae.closest('.pl-row, .pl-panel, .next-up, .pl-top, .pl-error');
   const wasHidden = ui.classList.contains('hide');
   showControls();
   if (k === ' ' || k === 'k' || k === 'MediaPlayPause') {
@@ -1236,12 +1262,12 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     const btns = [...ae.closest('.pl-row').querySelectorAll('button:not([hidden])')];
     const i = btns.indexOf(ae);
-    btns[Math.max(0, Math.min(btns.length - 1, i + (k === 'ArrowLeft' ? -1 : 1)))]?.focus();
+    focusEl(btns[Math.max(0, Math.min(btns.length - 1, i + (k === 'ArrowLeft' ? -1 : 1)))]);
   } else if (k === 'ArrowUp' || k === 'ArrowDown') {
-    if (ae.closest?.('.pl-panel')) {
+    if (ae.closest && ae.closest('.pl-panel')) {
       e.preventDefault();
       const opts = [...panel.querySelectorAll('.opt')];
-      opts[Math.max(0, Math.min(opts.length - 1, opts.indexOf(ae) + (k === 'ArrowUp' ? -1 : 1)))]?.focus();
+      focusEl(opts[Math.max(0, Math.min(opts.length - 1, opts.indexOf(ae) + (k === 'ArrowUp' ? -1 : 1)))]);
     } else if (!inControls && k === 'ArrowDown') {
       e.preventDefault();
       $('#plPlay').focus();
