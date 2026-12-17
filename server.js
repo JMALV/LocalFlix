@@ -7,6 +7,7 @@ import { Library } from './lib/library.js';
 import * as media from './lib/media.js';
 import * as tmdb from './lib/tmdb.js';
 import * as auth from './lib/auth.js';
+import * as opensubs from './lib/opensubs.js';
 import { JsonStore } from './lib/util.js';
 
 if (!FFMPEG || !FFPROBE) {
@@ -218,6 +219,49 @@ route('GET', /^\/api\/config$/, (req, res) =>
   }),
 );
 
+// ---------- subtítulos automáticos (OpenSubtitles) ----------
+// Usan la cuota diaria de la cuenta de OpenSubtitles del dueño: se manejan solo desde la PC.
+
+route('GET', /^\/api\/opensubs$/, (req, res) => json(res, { ...opensubs.status(), job: opensubs.jobStatus(), canEdit: canEdit(req) }));
+
+route('POST', /^\/api\/opensubs\/account$/, async (req, res) => {
+  if (!canEdit(req)) return json(res, { ok: false, error: 'La cuenta de OpenSubtitles solo se cambia desde la PC donde corre LocalFlix.' }, 403);
+  try {
+    const b = await readBody(req);
+    if (b.clear) {
+      opensubs.clearAccount();
+      return json(res, { ok: true });
+    }
+    json(res, await opensubs.setAccount(b.username, b.password));
+  } catch (e) {
+    json(res, { ok: false, error: e.message }, 400);
+  }
+});
+
+route('POST', /^\/api\/opensubs\/fetch$/, async (req, res) => {
+  if (!canEdit(req)) return json(res, { ok: false, error: 'Los subtítulos se buscan desde la PC donde corre LocalFlix.' }, 403);
+  try {
+    const b = await readBody(req);
+    let entries = [];
+    let label = '';
+    const sh = b.showId && lib.shows.get(b.showId);
+    if (sh) {
+      label = sh.name;
+      for (const [n, eps] of [...sh.seasons.entries()].sort((x, y) => x[0] - y[0])) {
+        if (n > 0) for (const it of eps) entries.push({ item: it, showName: sh.name });
+      }
+    } else {
+      const it = b.itemId && lib.items.get(b.itemId);
+      if (!it) return json(res, { ok: false, error: 'No encontré ese video' }, 404);
+      label = it.title || it.file;
+      entries = [{ item: it, showName: it.showId ? lib.shows.get(it.showId)?.name : '' }];
+    }
+    json(res, { ok: true, job: opensubs.startJob(entries, label) });
+  } catch (e) {
+    json(res, { ok: false, error: e.message }, 400);
+  }
+});
+
 // ---------- carpetas de la biblioteca ----------
 
 const isDir = (p) => {
@@ -339,10 +383,11 @@ route('GET', /^\/api\/item\/(\w+)$/, async (req, res, m) => {
   const it = lib.items.get(m[1]);
   if (!it) return notFound(res);
   try {
-    const info = await media.probe(it);
+    const info = await media.fullInfo(it);
     const nx = lib.next(it);
     const pv = lib.prev(it);
-    json(res, { ...itemOut(it), info, next: nx ? itemOut(nx) : null, prev: pv ? { id: pv.id } : null });
+    const pub = { ...info, subs: info.subs.map(({ ext, ...s }) => s) }; // sin rutas de la PC
+    json(res, { ...itemOut(it), info: pub, next: nx ? itemOut(nx) : null, prev: pv ? { id: pv.id } : null });
   } catch (e) {
     json(res, { error: e.message }, 500);
   }
@@ -405,7 +450,7 @@ route('GET', /^\/api\/play\/(\w+)$/, async (req, res, m, url) => {
   if (!it) return notFound(res);
   let info;
   try {
-    info = await media.probe(it);
+    info = await media.fullInfo(it);
   } catch (e) {
     return json(res, { error: e.message }, 500);
   }
@@ -427,7 +472,7 @@ route('GET', /^\/api\/hls\/(\w+)\/index\.m3u8$/, async (req, res, m, url) => {
   const it = lib.items.get(m[1]);
   if (!it) return notFound(res);
   try {
-    const info = await media.probe(it);
+    const info = await media.fullInfo(it);
     const o = playOpts(it, info, url.searchParams);
     if (!o.sid) return json(res, { error: 'falta sid' }, 400);
     const key = `${it.id}|${o.t}|${o.audio}|${o.sub}|${o.mode}|${o.height}`;
@@ -719,7 +764,7 @@ async function warmup() {
   warming = true;
   try {
     const all = [...lib.items.values()];
-    for (const it of all) await media.probe(it).catch(() => {});
+    for (const it of all) await media.fullInfo(it).catch(() => {});
     if (tmdb.enabled()) {
       for (const sh of lib.shows.values()) {
         const m = await tmdb.lookup('tv', sh.name, sh.year);

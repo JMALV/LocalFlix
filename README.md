@@ -135,6 +135,24 @@ Sin configurar nada, se usan cuadros del propio video. Para pósters reales:
 2. Ponla en `config.json` → `"tmdbApiKey"`.
 3. Reinicia LocalFlix.
 
+## Subtítulos
+
+LocalFlix usa los subtítulos que vienen dentro del video y también los archivos `.srt`, `.vtt` o `.ass` que estén al lado,
+con el mismo nombre. El idioma va antes de la extensión:
+
+```
+Serie - S01E01.mkv
+Serie - S01E01.es.srt
+```
+
+**Búsqueda automática (OpenSubtitles):** en la PC, ícono de carpeta → **Subtítulos automáticos**, entra con tu cuenta
+gratuita de [OpenSubtitles.com](https://www.opensubtitles.com), que permite 20 descargas por día. Después, en cada serie o
+película, toca **Buscar subtítulos**. LocalFlix baja los que falten en el idioma de `preferredSubLang`: primero busca por
+la huella del archivo (coincidencia exacta) y si no hay, por nombre, temporada y episodio. Los guarda al lado de cada
+video, así que también los usan VLC y Kodi.
+
+Subtitles provided by [OpenSubtitles.com](https://www.opensubtitles.com).
+
 ## Cómo nombrar los archivos
 
 LocalFlix reconoce series por `S01E02` o `1x02`, en el nombre del archivo o de la carpeta:
