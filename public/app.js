@@ -390,7 +390,11 @@ function subsHtml(os) {
   let body;
   if (!os.canEdit) body = '<p class="lead">La cuenta de OpenSubtitles solo se configura desde la PC donde corre LocalFlix.</p>';
   else if (os.configured)
-    body = `<p class="lead">Conectado como <b>${esc(os.user)}</b>. En cada serie o película aparece el botón <b>Buscar subtítulos</b>, que baja los que falten en ${esc(lang)}.</p>
+    body = `<p class="lead">Conectado como <b>${esc(os.user)}</b>.</p>
+      <label class="check"><input type="checkbox" id="osAuto" ${os.auto ? 'checked' : ''}>
+        <span>Buscar automáticamente los subtítulos en ${esc(lang)} que falten, cada vez que aparece un video nuevo.
+        Se guardan en esta PC y se ven en todos los dispositivos.</span></label>
+      <p class="lead small" id="osState">${subsState(os)}</p>
       <button class="btn" id="osOut">Desconectar cuenta</button>`;
   else
     body = `<p class="lead">Para buscar subtítulos automáticamente, entra con tu cuenta gratuita de
@@ -403,7 +407,28 @@ function subsHtml(os) {
   return `<h2 class="sec">Subtítulos automáticos</h2>${body}<div class="fs-msg" id="osMsg"></div><p class="credit">${OS_CREDIT}</p>`;
 }
 
+function subsState(os) {
+  const j = os.job || {};
+  if (j.running) return `Buscando subtítulos${j.label ? ` (${esc(j.label)})` : ''}: ${j.done} de ${j.total}…`;
+  if (os.pausedUntil) return `Se terminaron las 20 descargas de hoy. Sigue sola después de las ${new Date(os.pausedUntil).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}.`;
+  if (j.finishedAt) return `Última búsqueda: ${j.ok} descargado${j.ok === 1 ? '' : 's'}${j.none ? `, ${j.none} sin resultados` : ''}${j.remaining != null ? ` · quedan ${j.remaining} descargas hoy` : ''}.`;
+  return 'También puedes usar el botón <b>Buscar subtítulos</b> en cada serie o película.';
+}
+
 function bindSubs(os) {
+  const auto = $('#osAuto');
+  if (auto) {
+    auto.onchange = () => postJSON('opensubs/account', { auto: auto.checked }).catch(() => {});
+    // Muestra el avance mientras esta pantalla esté abierta.
+    const poll = async () => {
+      const el = $('#osState');
+      if (!el) return;
+      const r = await api('opensubs').catch(() => null);
+      if (r && document.body.contains(el)) el.innerHTML = subsState(r);
+      setTimeout(poll, 3000);
+    };
+    setTimeout(poll, 3000);
+  }
   const msg = (t, err = true) => {
     $('#osMsg').textContent = t;
     $('#osMsg').classList.toggle('err', err);
