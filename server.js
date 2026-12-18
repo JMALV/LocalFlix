@@ -420,6 +420,7 @@ route('GET', /^\/api\/play\/(\w+)$/, async (req, res, m, url) => {
       console.warn('[stream] no se pudieron preparar los subtítulos:', e.message);
     }
   }
+  if (o.mode === 'copy') o.realStart = await media.keyframeBefore(it, info, o.t);
   media.stream(req, res, o);
 });
 
@@ -431,6 +432,7 @@ route('GET', /^\/api\/hls\/(\w+)\/index\.m3u8$/, async (req, res, m, url) => {
     const info = await media.fullInfo(it);
     const o = playOpts(it, info, url.searchParams);
     if (!o.sid) return json(res, { error: 'falta sid' }, 400);
+    if (o.mode === 'copy') o.realStart = await media.keyframeBefore(it, info, o.t);
     const key = `${it.id}|${o.t}|${o.audio}|${o.sub}|${o.mode}|${o.height}`;
     let txt = await media.hlsPlaylist(o.sid, key, o);
     // El reproductor nativo del iPhone no siempre manda la cookie: los segmentos llevan la clave en la URL.
@@ -450,6 +452,9 @@ route('GET', /^\/api\/hlsseg\/([\w-]+)\/([\w-]+)\/([\w.]+)$/, (req, res, m) => {
 });
 
 // El reproductor lo consulta cuando falla, para distinguir "límite de reproducciones" de un error del video.
+// Segundo real en que empieza el stream del reproductor (en modo original arranca en el fotograma clave anterior).
+route('GET', /^\/api\/start$/, (req, res, m, url) => json(res, { t: media.streamStart((url.searchParams.get('sid') || '').replace(/[^\w-]/g, '')) }));
+
 route('GET', /^\/api\/busy$/, (req, res, m, url) => {
   const sid = (url.searchParams.get('sid') || '').replace(/[^\w-]/g, '');
   json(res, { busy: media.tooBusy(sid), max: Math.max(1, +config.maxStreams || 4) });

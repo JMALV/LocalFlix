@@ -662,6 +662,19 @@ function startStream(t, { autoplay = true } = {}) {
   // La URL lleva la clave: en iPhone el reproductor nativo pide la lista HLS por su cuenta, y al transmitir
   // la TV abre este mismo enlace sin la sesión del navegador.
   video.src = withKey(USE_HLS ? `/api/hls/${P.item.id}/index.m3u8?${q}` : `/api/play/${P.item.id}?${q}`);
+  // En modo original el video arranca en el fotograma clave anterior a t (a veces varios segundos antes):
+  // le preguntamos al servidor dónde empezó de verdad, para que el tiempo y los subtítulos coincidan con el audio.
+  if (P.mode === 'copy' && t > 0.5) {
+    const src = video.getAttribute('src');
+    const fixOffset = async () => {
+      const r = await api(`start?sid=${encodeURIComponent(P.sid)}`).catch(() => null);
+      if (r && typeof r.t === 'number' && video.getAttribute('src') === src && !P.unloaded) {
+        P.offset = r.t;
+        updateUI();
+      }
+    };
+    video.addEventListener('loadedmetadata', fixOffset, { once: true });
+  }
   spinner(true);
   showError(null);
   if (autoplay) video.play().catch(() => spinner(false));
