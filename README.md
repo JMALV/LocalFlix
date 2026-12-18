@@ -145,17 +145,9 @@ Serie - S01E01.mkv
 Serie - S01E01.es.srt
 ```
 
-**Búsqueda automática (OpenSubtitles):** en la PC, ícono de carpeta → **Subtítulos automáticos**, entra con tu cuenta
-gratuita de [OpenSubtitles.com](https://www.opensubtitles.com), que permite 20 descargas por día. Desde ahí, LocalFlix
-busca solo los subtítulos que falten en el idioma de `preferredSubLang` cada vez que aparece un video nuevo (y revisa
-una vez por hora). Si se terminan las 20 descargas del día, sigue solo al día siguiente. También está el botón
-**Buscar subtítulos** en cada serie o película.
-
-Primero busca por la huella del archivo (coincidencia exacta) y si no hay, por nombre, temporada y episodio. Los guarda
-al lado de cada video, así que se ven en todos los dispositivos y también los usan VLC y Kodi. Lo que no encuentra lo
-vuelve a buscar a la semana.
-
-Subtitles provided by [OpenSubtitles.com](https://www.opensubtitles.com).
+Los subtítulos se leen desde la PC, así que con copiarlos ahí ya aparecen en el celular, la tablet y la TV. Si el
+idioma coincide con `preferredSubLang` y el audio está en otro idioma, se activan solos. Se aceptan archivos en UTF-8 o
+en la codificación de Windows, para que los acentos se vean bien.
 
 ## Cómo nombrar los archivos
 

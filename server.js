@@ -7,7 +7,6 @@ import { Library } from './lib/library.js';
 import * as media from './lib/media.js';
 import * as tmdb from './lib/tmdb.js';
 import * as auth from './lib/auth.js';
-import * as opensubs from './lib/opensubs.js';
 import { JsonStore } from './lib/util.js';
 
 if (!FFMPEG || !FFPROBE) {
@@ -218,56 +217,6 @@ route('GET', /^\/api\/config$/, (req, res) =>
     needsSetup: !config.mediaDirs.length,
   }),
 );
-
-// ---------- subtítulos automáticos (OpenSubtitles) ----------
-// Usan la cuota diaria de la cuenta de OpenSubtitles del dueño: se manejan solo desde la PC.
-
-route('GET', /^\/api\/opensubs$/, (req, res) => json(res, { ...opensubs.status(), job: opensubs.jobStatus(), canEdit: canEdit(req) }));
-
-route('POST', /^\/api\/opensubs\/account$/, async (req, res) => {
-  if (!canEdit(req)) return json(res, { ok: false, error: 'La cuenta de OpenSubtitles solo se cambia desde la PC donde corre LocalFlix.' }, 403);
-  try {
-    const b = await readBody(req);
-    if (b.clear) {
-      opensubs.clearAccount();
-      return json(res, { ok: true });
-    }
-    if (typeof b.auto === 'boolean' && b.username === undefined) {
-      opensubs.setAuto(b.auto);
-      if (b.auto) autoSubs();
-      return json(res, { ok: true });
-    }
-    const r = await opensubs.setAccount(b.username, b.password);
-    autoSubs();
-    json(res, r);
-  } catch (e) {
-    json(res, { ok: false, error: e.message }, 400);
-  }
-});
-
-route('POST', /^\/api\/opensubs\/fetch$/, async (req, res) => {
-  if (!canEdit(req)) return json(res, { ok: false, error: 'Los subtítulos se buscan desde la PC donde corre LocalFlix.' }, 403);
-  try {
-    const b = await readBody(req);
-    let entries = [];
-    let label = '';
-    const sh = b.showId && lib.shows.get(b.showId);
-    if (sh) {
-      label = sh.name;
-      for (const [n, eps] of [...sh.seasons.entries()].sort((x, y) => x[0] - y[0])) {
-        if (n > 0) for (const it of eps) entries.push({ item: it, showName: sh.name });
-      }
-    } else {
-      const it = b.itemId && lib.items.get(b.itemId);
-      if (!it) return json(res, { ok: false, error: 'No encontré ese video' }, 404);
-      label = it.title || it.file;
-      entries = [{ item: it, showName: it.showId ? lib.shows.get(it.showId)?.name : '' }];
-    }
-    json(res, { ok: true, job: opensubs.startJob(entries, label) });
-  } catch (e) {
-    json(res, { ok: false, error: e.message }, 400);
-  }
-});
 
 // ---------- carpetas de la biblioteca ----------
 
@@ -764,20 +713,6 @@ const server = http.createServer(async (req, res) => {
 server.keepAliveTimeout = 65000;
 server.requestTimeout = 0; // los streams pueden durar horas
 
-// Lista de todo lo que puede llevar subtítulos: episodios (sin especiales) y películas.
-function allSubEntries() {
-  const out = [];
-  for (const sh of lib.shows.values()) {
-    for (const [n, eps] of [...sh.seasons.entries()].sort((x, y) => x[0] - y[0])) {
-      if (n > 0) for (const it of eps) out.push({ item: it, showName: sh.name });
-    }
-  }
-  for (const mv of lib.movies) out.push({ item: mv, showName: '' });
-  return out;
-}
-const autoSubs = () => opensubs.autoRun(allSubEntries).catch((e) => console.warn('[subs]', e.message));
-setInterval(autoSubs, 3600e3).unref();
-
 // Precalcula datos (ffprobe, miniaturas, TMDB) en segundo plano.
 let warming = false;
 async function warmup() {
@@ -802,7 +737,6 @@ async function warmup() {
     }
     for (const it of all) await media.thumb(it).catch(() => {});
     console.log('[warmup] listo');
-    autoSubs();
   } finally {
     warming = false;
   }

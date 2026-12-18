@@ -317,9 +317,3 @@ body.locked header { display: none; }
   .nogap .ep > * + * { margin-left: 0; margin-top: 8px; }
 }
 
-/* crédito de OpenSubtitles (obligatorio con la clave gratuita) */
-.credit { color: var(--muted); font-size: 12px; margin-top: 10px; }
-.credit a { text-decoration: underline; }
-.check { display: flex; align-items: flex-start; margin: 6px 0 10px; cursor: pointer; }
-.check input { margin: 4px 10px 0 0; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
-.lead.small { font-size: 13px; }

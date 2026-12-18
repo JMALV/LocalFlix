@@ -49,7 +49,6 @@ const ICON = {
   pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
   restart: '<svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8Z"/></svg>',
   list: '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>',
-  subs: '<svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2Zm0 14H4V6h16v12ZM6 10h2v2H6v-2Zm0 4h8v2H6v-2Zm10 0h2v2h-2v-2Zm-6-4h8v2h-8v-2Z"/></svg>',
 };
 
 let CFG = { preferredSubLang: 'spa', preferredAudioLang: '' };
@@ -213,14 +212,13 @@ function epRow(e) {
 let showState = null;
 
 async function renderShow(id) {
-  const [s, OS] = await Promise.all([api(`show/${id}`), api('opensubs').catch(() => null)]);
+  const s = await api(`show/${id}`);
   const r = s.resume;
   const inProgress = r.progress && !r.progress.watched && r.progress.t > 30;
   const label = r.started ? `${inProgress ? 'Continuar' : 'Reproducir'} ${epCode(r)}` : 'Reproducir';
   const extra =
     (r.started ? `<a class="btn" href="#/play/${firstEpId(s) || r.id}?t=0">${ICON.restart}Desde el inicio</a>` : '') +
-    `<a class="btn" href="${withKey(`/api/m3u/show/${s.id}.m3u`)}" title="Lista para VLC / Kodi">${ICON.list}Lista M3U</a>` +
-    subsButton(OS);
+    `<a class="btn" href="${withKey(`/api/m3u/show/${s.id}.m3u`)}" title="Lista para VLC / Kodi">${ICON.list}Lista M3U</a>`;
   const seasonSel = LS.get(`season.${id}`, null);
   const cur = s.seasonList.find((x) => x.n === seasonSel) ? seasonSel : r.season != null ? r.season : s.seasonList[0] && s.seasonList[0].n;
   showState = { s, season: cur };
@@ -230,7 +228,6 @@ async function renderShow(id) {
     ${s.extras.length ? `<h2 class="section-title">Extras</h2><div class="episodes">${s.extras.map(epRow).join('')}</div>` : ''}
   </div>`;
   renderEpisodes();
-  bindSubsButton(OS, { showId: s.id });
   app.querySelector('.seasons').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-season]');
     if (!b) return;
@@ -247,15 +244,14 @@ function renderEpisodes() {
 }
 
 async function renderMovie(id) {
-  const [m, OS] = await Promise.all([api(`movie/${id}`), api('opensubs').catch(() => null)]);
+  const m = await api(`movie/${id}`);
   const p = m.progress;
   const resume = p && !p.watched && p.t > 30;
   app.innerHTML = `<div class="detail">${heroBlock(m, {
     playHref: `#/play/${m.id}`,
     playLabel: resume ? `Continuar (${fmtTime(p.t)})` : 'Reproducir',
-    extra: (resume ? `<a class="btn" href="#/play/${m.id}?t=0">${ICON.restart}Desde el inicio</a>` : '') + subsButton(OS),
+    extra: (resume ? `<a class="btn" href="#/play/${m.id}?t=0">${ICON.restart}Desde el inicio</a>` : ''),
   })}</div>`;
-  bindSubsButton(OS, { itemId: m.id });
 }
 
 async function renderSearch(q) {
@@ -381,126 +377,8 @@ function bindAccount() {
   }
 }
 
-// ---- subtítulos automáticos (OpenSubtitles) ----
-const OS_CREDIT = 'Subtitles provided by <a href="https://www.opensubtitles.com" target="_blank" rel="noopener">OpenSubtitles.com</a>';
-
-function subsHtml(os) {
-  if (!os || !os.available) return '';
-  const lang = LANGS[os.lang] || os.lang;
-  let body;
-  if (!os.canEdit) body = '<p class="lead">La cuenta de OpenSubtitles solo se configura desde la PC donde corre LocalFlix.</p>';
-  else if (os.configured)
-    body = `<p class="lead">Conectado como <b>${esc(os.user)}</b>.</p>
-      <label class="check"><input type="checkbox" id="osAuto" ${os.auto ? 'checked' : ''}>
-        <span>Buscar automáticamente los subtítulos en ${esc(lang)} que falten, cada vez que aparece un video nuevo.
-        Se guardan en esta PC y se ven en todos los dispositivos.</span></label>
-      <p class="lead small" id="osState">${subsState(os)}</p>
-      <button class="btn" id="osOut">Desconectar cuenta</button>`;
-  else
-    body = `<p class="lead">Para buscar subtítulos automáticamente, entra con tu cuenta gratuita de
-      <a href="https://www.opensubtitles.com/es/users/sign_up" target="_blank" rel="noopener">OpenSubtitles.com</a> (permite 20 descargas por día).</p>
-      <form id="osForm" class="auth-form inline">
-        <input id="osUser" placeholder="Usuario de OpenSubtitles" autocomplete="off" required>
-        <input type="password" id="osPass" placeholder="Contraseña de OpenSubtitles" autocomplete="off" required>
-        <button class="btn primary">Conectar</button>
-      </form>`;
-  return `<h2 class="sec">Subtítulos automáticos</h2>${body}<div class="fs-msg" id="osMsg"></div><p class="credit">${OS_CREDIT}</p>`;
-}
-
-function subsState(os) {
-  const j = os.job || {};
-  if (j.running) return `Buscando subtítulos${j.label ? ` (${esc(j.label)})` : ''}: ${j.done} de ${j.total}…`;
-  if (os.pausedUntil) return `Se terminaron las 20 descargas de hoy. Sigue sola después de las ${new Date(os.pausedUntil).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}.`;
-  if (j.finishedAt) return `Última búsqueda: ${j.ok} descargado${j.ok === 1 ? '' : 's'}${j.none ? `, ${j.none} sin resultados` : ''}${j.remaining != null ? ` · quedan ${j.remaining} descargas hoy` : ''}.`;
-  return 'También puedes usar el botón <b>Buscar subtítulos</b> en cada serie o película.';
-}
-
-function bindSubs(os) {
-  const auto = $('#osAuto');
-  if (auto) {
-    auto.onchange = () => postJSON('opensubs/account', { auto: auto.checked }).catch(() => {});
-    // Muestra el avance mientras esta pantalla esté abierta.
-    const poll = async () => {
-      const el = $('#osState');
-      if (!el) return;
-      const r = await api('opensubs').catch(() => null);
-      if (r && document.body.contains(el)) el.innerHTML = subsState(r);
-      setTimeout(poll, 3000);
-    };
-    setTimeout(poll, 3000);
-  }
-  const msg = (t, err = true) => {
-    $('#osMsg').textContent = t;
-    $('#osMsg').classList.toggle('err', err);
-  };
-  const form = $('#osForm');
-  if (form) {
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      msg('Probando la cuenta…', false);
-      try {
-        const r = await postJSON('opensubs/account', { username: $('#osUser').value, password: $('#osPass').value });
-        toast(`Cuenta conectada · ${r.allowed || 20} descargas por día`);
-        renderFolders();
-      } catch (err) {
-        msg(errText(err, 'No se pudo conectar.'));
-      }
-    };
-  }
-  const out = $('#osOut');
-  if (out) {
-    out.onclick = async () => {
-      await postJSON('opensubs/account', { clear: true }).catch(() => {});
-      renderFolders();
-    };
-  }
-}
-
-function subsButton(os) {
-  return os && os.available && os.canEdit ? `<button class="btn" id="subsBtn" title="Buscar en OpenSubtitles.com">${ICON.subs}Buscar subtítulos</button>` : '';
-}
-
-function bindSubsButton(os, body) {
-  const b = $('#subsBtn');
-  if (!b) return;
-  b.onclick = async () => {
-    if (!os.configured) {
-      toast('Primero conecta tu cuenta de OpenSubtitles.', 3500);
-      return (location.hash = '#/folders');
-    }
-    try {
-      await postJSON('opensubs/fetch', body);
-    } catch (err) {
-      return toast(errText(err, 'No se pudo empezar la búsqueda.'), 4000);
-    }
-    b.disabled = true;
-    const tick = async () => {
-      const j = await api('opensubs').then((r) => r.job).catch(() => null);
-      if (!document.body.contains(b)) return;
-      if (j && j.running) {
-        b.lastChild.textContent = `Buscando… ${j.done}/${j.total}`;
-        return setTimeout(tick, 1500);
-      }
-      b.disabled = false;
-      b.lastChild.textContent = 'Buscar subtítulos';
-      if (!j) return;
-      const parts = [];
-      if (j.ok) parts.push(`${j.ok} descargado${j.ok > 1 ? 's' : ''}`);
-      if (j.skip) parts.push(`${j.skip} ya tenía${j.skip > 1 ? 'n' : ''}`);
-      if (j.none) parts.push(`${j.none} sin resultados`);
-      if (j.failed) parts.push(`${j.failed} con error`);
-      let text = parts.join(' · ') || 'Listo';
-      if (j.stopped && j.message) text += `. ${j.message}`;
-      else if (j.remaining != null) text += `. Te quedan ${j.remaining} descargas hoy.`;
-      toast(text, 6000);
-    };
-    tick();
-  };
-}
-
 async function renderFolders() {
   const s = await api('settings');
-  const OS = await api('opensubs').catch(() => null);
   const F = { dirs: s.mediaDirs.map((d) => d.path), bad: new Set(s.mediaDirs.filter((d) => !d.ok).map((d) => d.path)), browse: null, saved: s.mediaDirs.map((d) => d.path).join('\n') };
   const first = !F.dirs.length;
   const lead = !s.canEdit
@@ -526,10 +404,8 @@ async function renderFolders() {
       <div class="actions"><button class="btn primary" id="fsPick">Usar esta carpeta</button><button class="btn" id="fsCancel">Cancelar</button></div>
     </div>
     ${accountHtml()}
-    ${subsHtml(OS)}
   </div>`;
   bindAccount();
-  bindSubs(OS);
 
   const list = $('#dirList');
   const msg = (t, err) => {
